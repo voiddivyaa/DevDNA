@@ -2,6 +2,9 @@ import streamlit as st
 import re
 import os
 from modules.language_detector import detect_language
+from modules.complexity import(estimate_time_complexity, estimate_space_complexity)
+from modules.algorithm_detector import detect_algorithm
+from modules.genome import generate_genome
 #test
 st.set_page_config(
     page_title="DevDNA",
@@ -57,31 +60,69 @@ if st.button("Analyze"):
         st.markdown("## 🧬 DevDNA Report")
 
         st.metric("Language", language)
-        st.metric("Risk Level", "Medium")
 
         st.write("### 🔍 Issues Found")
 
+        issues_found = False
+
         # Loop Analysis
-        if "for" in code or "while" in code:
-            st.write("🔁 Loop Logic: Loop usage detected. Check complexity.")
+        loop_count = len(re.findall(r'\b(for|while)\b', code))
+
+        if loop_count >= 2:
+            st.write("⚠️ Nested Loop: Multiple loops detected. Complexity may increase.")
+            issues_found = True
+
+        elif loop_count == 1:
+            st.write("🔁 Loop Logic: Single loop detected.")
+
         else:
             st.write("✅ Loop Logic: No loops detected.")
 
 
-        # Variable Naming
-        if "int n" in code:
-            st.write("⚠️ Variable Naming: Variable 'n' is not descriptive.")
+        # Variable Naming Analysis
+        bad_names = re.findall(
+            r'\b(?:int|float|double|char)\s+([a-z])\b',
+            code
+        )
+
+        if bad_names:
+            st.write(
+                f"⚠️ Variable Naming: Short variable names found ({', '.join(bad_names)})."
+            )
+            issues_found = True
+
         else:
             st.write("✅ Variable Naming: Naming looks good.")
 
 
         # Condition Analysis
-        if "&&" in code or "if" in code:
-            st.write("⚠️ Boundary Conditions: Multiple conditions found. Review edge cases.")
+        condition_count = len(re.findall(
+            r'\b(if|else|elif)\b|&&|\|\||==|!=|>=|<=',
+            code
+        ))
+
+        if condition_count >= 3:
+            st.write("⚠️ Boundary Conditions: Multiple decision points found.")
+            issues_found = True
+
+        elif condition_count > 0:
+            st.write("🔍 Boundary Conditions: Some decision logic detected.")
+
         else:
-            st.write("✅ Boundary Conditions: No major condition issues.")
+            st.write("✅ Boundary Conditions: No complex conditions found.")
 
 
+        # Long Code Analysis
+        line_count = len(code.splitlines())
+
+        if line_count > 50:
+            st.write("⚠️ Code Length: Large function/code block detected.")
+            issues_found = True
+
+
+        if not issues_found:
+            st.success("✅ No major issues detected.")
+        
         # Function Count
         function_count = len(
             re.findall(
@@ -89,37 +130,79 @@ if st.button("Analyze"):
                 code
             )
         )
+        algorithm = detect_algorithm(code)
 
-
+        st.write("### 🧠 Detected Algorithm")
+        st.success(f"✔ {algorithm}")
+        
         st.write("### 📊 Code Statistics")
         st.write(f"🔹 Function Count: {function_count}")
         # ==============================
         # Performance Analysis
-        # ==============================
+        # ===============================
 
-        loop_count = code.count("for") + code.count("while")
+        time_complexity = estimate_time_complexity(code)
 
-        # Time Complexity
-        if loop_count == 0:
-            time_complexity = "O(1)"
-        elif loop_count == 1:
-            time_complexity = "O(n)"
-        elif loop_count == 2:
-            time_complexity = "O(n²)"
-        else:
-            time_complexity = "O(n³)"
-
-        # Space Complexity
-        if "][" in code:
-            space_complexity = "O(n²)"
-        elif "[" in code:
-            space_complexity = "O(n)"
-        else:
-            space_complexity = "O(1)"
+        space_complexity = estimate_space_complexity(code)
 
         st.write("### ⚡ Performance Analysis")
+
+        if algorithm == "Insertion Sort":
+            time_complexity = "O(n²)"
+            space_complexity = "O(1)"
+
+        elif algorithm == "Bubble Sort":
+            time_complexity = "O(n²)"
+            space_complexity = "O(1)"
+
+        elif algorithm == "Selection Sort":
+            time_complexity = "O(n²)"
+            space_complexity = "O(1)"
+
+        elif algorithm == "Linear Search":
+            time_complexity = "O(n)"
+            space_complexity = "O(1)"
+
+        elif algorithm == "Binary Search":
+            time_complexity = "O(log n)"
+            space_complexity = "O(1)"
+
+        else:
+            time_complexity = estimate_time_complexity(code)
+            space_complexity = estimate_space_complexity(code)
+
         st.write(f"⏱️ Estimated Time Complexity: **{time_complexity}**")
         st.write(f"💾 Estimated Space Complexity: **{space_complexity}**")
+
+        # ==============================
+        # Developer Genome
+        # ==============================
+
+        genome = generate_genome(code)
+
+        st.write("### 🧬 Developer Genome")
+
+        st.write(f"🔹 Functions : {genome['functions']}")
+        st.write(f"🔹 Variables : {genome['variables']}")
+        st.write(f"🔹 Loops : {genome['loops']}")
+        st.write(f"🔹 Conditions : {genome['conditions']}")
+        st.write(f"🔹 Comments : {genome['comments']}")
+        st.write(f"🔹 Lines of Code : {len(code.splitlines())}")
+
+
+        # Risk Level
+
+        if genome["loops"] >= 5 or genome["conditions"] >= 5:
+            risk = "High"
+
+        elif genome["loops"] >= 3 or genome["conditions"] >= 3:
+            risk = "Medium"
+
+        else:
+            risk = "Low"
+
+        st.metric("Risk Level", risk)
+    
         # ==============================
         # DevDNA Score
         # ==============================
@@ -170,3 +253,4 @@ if st.button("Analyze"):
             st.warning("⚠️ Average Code Quality. Needs Improvement.")
         else:
             st.error("❌ Poor Code Quality. Refactoring Recommended.")
+
