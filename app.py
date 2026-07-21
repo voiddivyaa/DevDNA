@@ -1,11 +1,40 @@
 import streamlit as st
 import re
-import os
+import requests
+
 from modules.language_detector import detect_language
-from modules.complexity import(estimate_time_complexity, estimate_space_complexity)
+from modules.complexity import (
+    estimate_time_complexity,
+    estimate_space_complexity
+)
 from modules.algorithm_detector import detect_algorithm
 from modules.genome import generate_genome
-#test
+
+
+def get_ai_review(code):
+    prompt = f"""
+You are an AI code review assistant inside DevDNA.
+
+Analyze this code and provide intelligent insights based on:
+
+1. Code quality
+2. Possible bugs or logic issues
+3. Improvement suggestions
+
+Code:
+{code}
+"""
+
+    response = requests.post(
+        "http://localhost:11434/api/generate",
+        json={
+            "model": "gemma3:1b",
+            "prompt": prompt,
+            "stream": False
+        }
+    )
+
+    return response.json()["response"]
 st.set_page_config(
     page_title="DevDNA",
     page_icon="🧬",
@@ -29,6 +58,8 @@ code = st.text_area(
     "Or Paste Your Code Here",
     height=250
 )
+if "analyzed_code" not in st.session_state:
+    st.session_state.analyzed_code = ""
 
 st.markdown("---")
 
@@ -55,6 +86,7 @@ if st.button("Analyze"):
         st.warning("⚠ Please upload a file or paste your code first.")
 
     else:
+        st.session_state.analyzed_code = code
         st.success("✅ Analysis Started!")
 
         st.markdown("## 🧬 DevDNA Report")
@@ -253,4 +285,27 @@ if st.button("Analyze"):
             st.warning("⚠️ Average Code Quality. Needs Improvement.")
         else:
             st.error("❌ Poor Code Quality. Refactoring Recommended.")
+       
+# ==============================
+# AI Code Review
+# ==============================
 
+st.write("### 🤖 AI Code Review")
+
+if st.button("Get AI Review"):
+
+    if st.session_state.analyzed_code.strip() == "":
+        st.warning("⚠️ Please click Analyze first.")
+
+    else:
+        with st.spinner("🤖 Gemma is reviewing your code..."):
+
+            try:
+                review = get_ai_review(
+                    st.session_state.analyzed_code
+                )
+
+                st.write(review)
+
+            except Exception as e:
+                st.error(f"AI Review Error: {e}")
