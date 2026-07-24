@@ -1,6 +1,7 @@
 import streamlit as st
-import re
 import requests
+import json
+import re
 
 from modules.language_detector import detect_language
 from modules.complexity import (
@@ -11,301 +12,854 @@ from modules.algorithm_detector import detect_algorithm
 from modules.genome import generate_genome
 
 
-def get_ai_review(code):
-    prompt = f"""
-You are an AI code review assistant inside DevDNA.
+# ============================================================
+# PAGE CONFIGURATION
+# ============================================================
 
-Analyze this code and provide intelligent insights based on:
-
-1. Code quality
-2. Possible bugs or logic issues
-3. Improvement suggestions
-
-Code:
-{code}
-"""
-
-    response = requests.post(
-        "http://localhost:11434/api/generate",
-        json={
-            "model": "gemma3:1b",
-            "prompt": prompt,
-            "stream": False
-        }
-    )
-
-    return response.json()["response"]
 st.set_page_config(
     page_title="DevDNA",
     page_icon="🧬",
     layout="wide"
 )
 
+
+# ============================================================
+# GEMMA 4 ENGINE
+# ============================================================
+
+def ask_gemma(prompt):
+
+    response = requests.post(
+        "http://localhost:11434/api/generate",
+        json={
+            "model": "gemma4",
+            "prompt": prompt,
+            "stream": False
+        },
+        timeout=300
+    )
+
+    if response.status_code != 200:
+        raise Exception(response.text)
+
+    return response.json()["response"]
+
+
+# ============================================================
+# SINGLE CODE AI REVIEW
+# ============================================================
+
+def single_code_review(code, language, algorithm, time_complexity,
+                       space_complexity, genome):
+
+    prompt = f"""
+You are Gemma 4, the AI intelligence engine of DevDNA.
+
+Perform an intelligent review of the following code.
+
+This is NOT just a generic code review.
+
+Analyze:
+
+1. Coding style
+2. Problem-solving approach
+3. Algorithmic choices
+4. Code quality
+5. Possible bugs or logical risks
+6. Efficiency
+7. Readability
+8. Maintainability
+9. Strengths
+10. Improvements
+
+Return your answer in exactly this structure:
+
+## 🧠 Coding Pattern
+Describe the coding pattern visible in this code.
+
+## 🧩 Problem-Solving Style
+Describe how the programmer appears to approach the problem.
+
+## ⚡ Algorithmic Analysis
+Discuss the algorithmic approach and efficiency.
+
+## ✅ Strengths
+- Strength 1
+- Strength 2
+- Strength 3
+
+## ⚠️ Potential Issues
+- Issue 1
+- Issue 2
+- Issue 3
+
+## 🚀 Improvement Suggestions
+- Suggestion 1
+- Suggestion 2
+- Suggestion 3
+
+## 🧬 Code DNA
+Give a short unique fingerprint of this code.
+
+--------------------------------------------------
+
+LANGUAGE:
+{language}
+
+DETECTED ALGORITHM:
+{algorithm}
+
+TIME COMPLEXITY:
+{time_complexity}
+
+SPACE COMPLEXITY:
+{space_complexity}
+
+STATIC GENOME:
+{json.dumps(genome, indent=2)}
+
+--------------------------------------------------
+
+SOURCE CODE:
+
+{code}
+"""
+
+    return ask_gemma(prompt)
+
+
+# ============================================================
+# DEVELOPER DNA ANALYSIS
+# ============================================================
+
+def developer_dna_review(developer_dna, code_samples):
+
+    prompt = f"""
+You are Gemma 4, the intelligence engine of DevDNA.
+
+DevDNA discovers the unique coding fingerprint of a developer.
+
+You are given multiple code samples written by the same developer.
+
+Your task is NOT to review each code independently.
+
+Instead, identify recurring patterns across the developer's code.
+
+Analyze:
+
+1. Problem-solving style
+2. Algorithmic preferences
+3. Control-flow habits
+4. Naming behaviour
+5. Modularity preferences
+6. Complexity habits
+7. Recurring strengths
+8. Recurring weaknesses
+9. Developer archetype
+10. Unique coding fingerprint
+
+Return the result in exactly this structure:
+
+## 🧬 Developer Archetype
+Give the developer a meaningful and creative archetype name.
+
+## 💻 Coding Style
+Describe the developer's general coding style.
+
+## 🧠 Problem-Solving Pattern
+Describe how this developer tends to approach problems.
+
+## ⚡ Algorithmic Behaviour
+Describe recurring algorithmic preferences.
+
+## 🏗️ Structural DNA
+Discuss functions, loops, conditions, modularity and complexity patterns.
+
+## ✍️ Naming DNA
+Discuss variable and function naming behaviour.
+
+## ✅ Recurring Strengths
+- Strength 1
+- Strength 2
+- Strength 3
+
+## ⚠️ Recurring Weaknesses
+- Weakness 1
+- Weakness 2
+- Weakness 3
+
+## 🧬 Unique Coding Fingerprint
+Write a concise fingerprint of this developer.
+
+## 📊 Final Developer DNA Summary
+Write a concise final summary.
+
+--------------------------------------------------
+
+AGGREGATED DEVELOPER DNA:
+
+{json.dumps(developer_dna, indent=2)}
+
+--------------------------------------------------
+
+CODE SAMPLE DATA:
+
+{json.dumps(code_samples, indent=2)}
+"""
+
+    return ask_gemma(prompt)
+
+
+# ============================================================
+# HEADER
+# ============================================================
+
 st.title("🧬 DevDNA")
 
-st.subheader("Every Developer Has a Pattern. Discover Yours.")
+st.subheader(
+    "Every Developer Has a Pattern. Discover Yours."
+)
 
 st.write(
-    "Upload your code and let DevDNA analyze your coding patterns."
+    "Analyze a single code file or discover the unique coding "
+    "fingerprint of a developer from multiple code samples."
 )
 
-uploaded_file = st.file_uploader(
-    "Upload your code",
-    type=["c", "cpp", "py"]
-)
 
-code = st.text_area(
-    "Or Paste Your Code Here",
-    height=250
-)
-if "analyzed_code" not in st.session_state:
-    st.session_state.analyzed_code = ""
+# ============================================================
+# MODE SELECTION
+# ============================================================
 
 st.markdown("---")
 
-col1, col2 = st.columns(2)
-
-with col1:
-    st.info("📂 Upload your C, C++ or Python code")
-
-with col2:
-    st.info("🧬 AI will analyze your coding patterns")
-
-
-if st.button("Analyze"):
-
-    if uploaded_file is not None:
-        code = uploaded_file.read().decode("utf-8")
-
-    if uploaded_file:
-        language = detect_language(uploaded_file.name, code)
-    else:
-        language = detect_language("", code)
-
-    if code.strip() == "":
-        st.warning("⚠ Please upload a file or paste your code first.")
-
-    else:
-        st.session_state.analyzed_code = code
-        st.success("✅ Analysis Started!")
-
-        st.markdown("## 🧬 DevDNA Report")
-
-        st.metric("Language", language)
-
-        st.write("### 🔍 Issues Found")
-
-        issues_found = False
-
-        # Loop Analysis
-        loop_count = len(re.findall(r'\b(for|while)\b', code))
-
-        if loop_count >= 2:
-            st.write("⚠️ Nested Loop: Multiple loops detected. Complexity may increase.")
-            issues_found = True
-
-        elif loop_count == 1:
-            st.write("🔁 Loop Logic: Single loop detected.")
-
-        else:
-            st.write("✅ Loop Logic: No loops detected.")
+mode = st.radio(
+    "Choose Analysis Mode",
+    [
+        "🤖 Single Code AI Review",
+        "🧬 Developer DNA Analysis"
+    ],
+    horizontal=True
+)
 
 
-        # Variable Naming Analysis
-        bad_names = re.findall(
-            r'\b(?:int|float|double|char)\s+([a-z])\b',
-            code
-        )
+# ============================================================
+# FEATURE 1: SINGLE CODE REVIEW
+# ============================================================
 
-        if bad_names:
-            st.write(
-                f"⚠️ Variable Naming: Short variable names found ({', '.join(bad_names)})."
+if mode == "🤖 Single Code AI Review":
+
+    st.markdown("## 🤖 Single Code AI Review")
+
+    st.write(
+        "Upload one code file and let Gemma 4 analyse its "
+        "coding pattern, quality and improvement areas."
+    )
+
+    uploaded_file = st.file_uploader(
+        "📂 Upload one code file",
+        type=["c", "cpp", "py"],
+        key="single_file"
+    )
+
+    pasted_code = st.text_area(
+        "Or paste your code here",
+        height=250,
+        key="single_code"
+    )
+
+    if st.button(
+        "🔍 Analyse Code",
+        key="single_analyse"
+    ):
+
+        code = ""
+
+        filename = ""
+
+        if uploaded_file is not None:
+
+            code = uploaded_file.read().decode(
+                "utf-8",
+                errors="ignore"
             )
-            issues_found = True
+
+            filename = uploaded_file.name
+
+        elif pasted_code.strip():
+
+            code = pasted_code
+
+            filename = "Pasted Code"
 
         else:
-            st.write("✅ Variable Naming: Naming looks good.")
 
+            st.warning(
+                "⚠️ Please upload a code file or paste code."
+            )
 
-        # Condition Analysis
-        condition_count = len(re.findall(
-            r'\b(if|else|elif)\b|&&|\|\||==|!=|>=|<=',
-            code
-        ))
+        if code.strip():
 
-        if condition_count >= 3:
-            st.write("⚠️ Boundary Conditions: Multiple decision points found.")
-            issues_found = True
+            # --------------------------------------------
+            # STATIC ANALYSIS
+            # --------------------------------------------
 
-        elif condition_count > 0:
-            st.write("🔍 Boundary Conditions: Some decision logic detected.")
-
-        else:
-            st.write("✅ Boundary Conditions: No complex conditions found.")
-
-
-        # Long Code Analysis
-        line_count = len(code.splitlines())
-
-        if line_count > 50:
-            st.write("⚠️ Code Length: Large function/code block detected.")
-            issues_found = True
-
-
-        if not issues_found:
-            st.success("✅ No major issues detected.")
-        
-        # Function Count
-        function_count = len(
-            re.findall(
-                r'\b(?:int|void|float|double|char)\s+\w+\s*\([^)]*\)\s*\{',
+            language = detect_language(
+                filename,
                 code
             )
-        )
-        algorithm = detect_algorithm(code)
 
-        st.write("### 🧠 Detected Algorithm")
-        st.success(f"✔ {algorithm}")
-        
-        st.write("### 📊 Code Statistics")
-        st.write(f"🔹 Function Count: {function_count}")
-        # ==============================
-        # Performance Analysis
-        # ===============================
+            algorithm = detect_algorithm(
+                code
+            )
 
-        time_complexity = estimate_time_complexity(code)
+            time_complexity = estimate_time_complexity(
+                code
+            )
 
-        space_complexity = estimate_space_complexity(code)
+            space_complexity = estimate_space_complexity(
+                code
+            )
 
-        st.write("### ⚡ Performance Analysis")
+            genome = generate_genome(
+                code,
+            )
 
-        if algorithm == "Insertion Sort":
-            time_complexity = "O(n²)"
-            space_complexity = "O(1)"
+            # --------------------------------------------
+            # HEADER RESULT
+            # --------------------------------------------
 
-        elif algorithm == "Bubble Sort":
-            time_complexity = "O(n²)"
-            space_complexity = "O(1)"
+            st.success(
+                "✅ Code successfully analysed!"
+            )
 
-        elif algorithm == "Selection Sort":
-            time_complexity = "O(n²)"
-            space_complexity = "O(1)"
+            st.markdown(
+                "## 📊 Static Code Analysis"
+            )
 
-        elif algorithm == "Linear Search":
-            time_complexity = "O(n)"
-            space_complexity = "O(1)"
+            col1, col2, col3, col4 = st.columns(4)
 
-        elif algorithm == "Binary Search":
-            time_complexity = "O(log n)"
-            space_complexity = "O(1)"
+            with col1:
 
-        else:
-            time_complexity = estimate_time_complexity(code)
-            space_complexity = estimate_space_complexity(code)
-
-        st.write(f"⏱️ Estimated Time Complexity: **{time_complexity}**")
-        st.write(f"💾 Estimated Space Complexity: **{space_complexity}**")
-
-        # ==============================
-        # Developer Genome
-        # ==============================
-
-        genome = generate_genome(code)
-
-        st.write("### 🧬 Developer Genome")
-
-        st.write(f"🔹 Functions : {genome['functions']}")
-        st.write(f"🔹 Variables : {genome['variables']}")
-        st.write(f"🔹 Loops : {genome['loops']}")
-        st.write(f"🔹 Conditions : {genome['conditions']}")
-        st.write(f"🔹 Comments : {genome['comments']}")
-        st.write(f"🔹 Lines of Code : {len(code.splitlines())}")
-
-
-        # Risk Level
-
-        if genome["loops"] >= 5 or genome["conditions"] >= 5:
-            risk = "High"
-
-        elif genome["loops"] >= 3 or genome["conditions"] >= 3:
-            risk = "Medium"
-
-        else:
-            risk = "Low"
-
-        st.metric("Risk Level", risk)
-    
-        # ==============================
-        # DevDNA Score
-        # ==============================
-
-        readability = 25
-        efficiency = 25
-        maintainability = 25
-        documentation = 25
-
-        # Readability
-        if "int n" in code:
-            readability -= 5
-
-        # Efficiency
-        loop_count = code.count("for") + code.count("while")
-        if loop_count >= 2:
-            efficiency -= 5
-
-        # Maintainability
-        if function_count <= 1:
-            maintainability -= 5
-
-        # Documentation
-        if "//" not in code and "/*" not in code:
-            documentation -= 10
-
-        # Total Score
-        score = readability + efficiency + maintainability + documentation
-
-        st.write("### 🧬 DevDNA Score")
-
-        st.progress(score / 100)
-
-        st.metric("Overall Score", f"{score}/100")
-
-        st.write("#### 📊 Category Breakdown")
-
-        st.write(f"📖 Readability: {readability}/25")
-        st.write(f"⚡ Efficiency: {efficiency}/25")
-        st.write(f"🛠 Maintainability: {maintainability}/25")
-        st.write(f"📝 Documentation: {documentation}/25")
-
-        if score >= 90:
-            st.success("🌟 Excellent Code Quality!")
-        elif score >= 75:
-            st.info("👍 Good Code Quality.")
-        elif score >= 50:
-            st.warning("⚠️ Average Code Quality. Needs Improvement.")
-        else:
-            st.error("❌ Poor Code Quality. Refactoring Recommended.")
-       
-# ==============================
-# AI Code Review
-# ==============================
-
-st.write("### 🤖 AI Code Review")
-
-if st.button("Get AI Review"):
-
-    if st.session_state.analyzed_code.strip() == "":
-        st.warning("⚠️ Please click Analyze first.")
-
-    else:
-        with st.spinner("🤖 Gemma is reviewing your code..."):
-
-            try:
-                review = get_ai_review(
-                    st.session_state.analyzed_code
+                st.metric(
+                    "Language",
+                    language
                 )
 
-                st.write(review)
+            with col2:
 
-            except Exception as e:
-                st.error(f"AI Review Error: {e}")
+                st.metric(
+                    "Algorithm",
+                    algorithm
+                )
+
+            with col3:
+
+                st.metric(
+                    "Time Complexity",
+                    time_complexity
+                )
+
+            with col4:
+
+                st.metric(
+                    "Space Complexity",
+                    space_complexity
+                )
+
+            # --------------------------------------------
+            # CODE GENOME
+            # --------------------------------------------
+
+            st.markdown(
+                "## 🧬 Code Genome"
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            with col1:
+
+                st.metric(
+                    "Functions",
+                    genome["functions"]
+                )
+
+            with col2:
+
+                st.metric(
+                    "Variables",
+                    genome["variables"]
+                )
+
+            with col3:
+
+                st.metric(
+                    "Loops",
+                    genome["loops"]
+                )
+
+            with col4:
+
+                st.metric(
+                    "Conditions",
+                    genome["conditions"]
+                )
+
+            st.markdown(
+                "### 🔍 Behavioural Features"
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            with col1:
+
+                st.write(
+                    "🔁 Recursion:",
+                    genome["uses_recursion"]
+                )
+
+            with col2:
+
+                st.write(
+                    "👉 Pointers:",
+                    genome["uses_pointers"]
+                )
+
+            with col3:
+
+                st.write(
+                    "📦 Arrays:",
+                    genome["uses_arrays"]
+                )
+
+            with col4:
+
+                st.write(
+                    "🏗️ Structures:",
+                    genome["uses_structures"]
+                )
+
+            # --------------------------------------------
+            # GEMMA 4 REVIEW
+            # --------------------------------------------
+
+            st.markdown(
+                "## 🤖 Gemma 4 AI Review"
+            )
+
+            with st.spinner(
+                "🧠 Gemma 4 is analysing the code..."
+            ):
+
+                try:
+
+                    review = single_code_review(
+                        code,
+                        language,
+                        algorithm,
+                        time_complexity,
+                        space_complexity,
+                        genome
+                    )
+
+                    st.markdown(
+                        review
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Gemma 4 Error: {error}"
+                    )
+
+
+# ============================================================
+# FEATURE 2: DEVELOPER DNA
+# ============================================================
+
+else:
+
+    st.markdown(
+        "## 🧬 Developer DNA Analysis"
+    )
+
+    st.write(
+        "Upload multiple code samples written by the same "
+        "developer to discover recurring coding patterns."
+    )
+
+    uploaded_files = st.file_uploader(
+        "📂 Upload multiple code samples",
+        type=["c", "cpp", "py"],
+        accept_multiple_files=True,
+        key="multiple_files"
+    )
+
+    if st.button(
+        "🧬 Discover Developer DNA",
+        key="dna_analyse"
+    ):
+
+        if not uploaded_files:
+
+            st.warning(
+                "⚠️ Please upload multiple code samples."
+            )
+
+        else:
+
+            all_genomes = []
+
+            code_samples = []
+
+            progress = st.progress(0)
+
+            # --------------------------------------------
+            # ANALYSE EACH CODE
+            # --------------------------------------------
+
+            for index, uploaded_file in enumerate(
+                uploaded_files
+            ):
+
+                code = uploaded_file.read().decode(
+                    "utf-8",
+                    errors="ignore"
+                )
+
+                language = detect_language(
+                    uploaded_file.name,
+                    code
+                )
+
+                genome = generate_genome(
+                    code,
+                    )
+
+                all_genomes.append(
+                    genome
+                )
+
+                code_samples.append({
+
+                    "filename":
+                    uploaded_file.name,
+
+                    "language":
+                    language,
+
+                    "features":
+                    genome
+
+                })
+
+                progress.progress(
+                    (index + 1)
+                    /
+                    len(uploaded_files)
+                )
+
+            # --------------------------------------------
+            # AGGREGATED DNA
+            # --------------------------------------------
+
+            total_samples = len(
+                all_genomes
+            )
+
+            developer_dna = {
+
+                "total_code_samples":
+                total_samples,
+
+                "average_functions":
+                round(
+                    sum(
+                        genome["functions"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    2
+                ),
+
+                "average_variables":
+                round(
+                    sum(
+                        genome["variables"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    2
+                ),
+
+                "average_loops":
+                round(
+                    sum(
+                        genome["loops"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    2
+                ),
+
+                "average_conditions":
+                round(
+                    sum(
+                        genome["conditions"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    2
+                ),
+
+                "average_loc":
+                round(
+                    sum(
+                        genome["loc"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    2
+                ),
+
+                "average_loop_density":
+                round(
+                    sum(
+                        genome["loop_density"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    4
+                ),
+
+                "average_condition_density":
+                round(
+                    sum(
+                        genome["condition_density"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    4
+                ),
+
+                "average_function_density":
+                round(
+                    sum(
+                        genome["function_density"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    4
+                ),
+
+                "average_comment_density":
+                round(
+                    sum(
+                        genome["comment_density"]
+                        for genome in all_genomes
+                    )
+                    /
+                    total_samples,
+                    4
+                ),
+
+                "recursion_usage":
+                sum(
+                    genome["uses_recursion"]
+                    for genome in all_genomes
+                ),
+
+                "pointer_usage":
+                sum(
+                    genome["uses_pointers"]
+                    for genome in all_genomes
+                ),
+
+                "array_usage":
+                sum(
+                    genome["uses_arrays"]
+                    for genome in all_genomes
+                ),
+
+                "structure_usage":
+                sum(
+                    genome["uses_structures"]
+                    for genome in all_genomes
+                )
+
+            }
+
+            # --------------------------------------------
+            # STATIC DNA DISPLAY
+            # --------------------------------------------
+
+            st.success(
+                f"✅ {total_samples} code samples analysed!"
+            )
+
+            st.markdown(
+                "## 🧬 Static Developer DNA"
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            with col1:
+
+                st.metric(
+                    "Avg Functions",
+                    developer_dna[
+                        "average_functions"
+                    ]
+                )
+
+            with col2:
+
+                st.metric(
+                    "Avg Loops",
+                    developer_dna[
+                        "average_loops"
+                    ]
+                )
+
+            with col3:
+
+                st.metric(
+                    "Avg Conditions",
+                    developer_dna[
+                        "average_conditions"
+                    ]
+                )
+
+            with col4:
+
+                st.metric(
+                    "Avg Lines",
+                    developer_dna[
+                        "average_loc"
+                    ]
+                )
+
+            # --------------------------------------------
+            # BEHAVIOURAL DNA
+            # --------------------------------------------
+
+            st.markdown(
+                "### 🔍 Behavioural DNA"
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            with col1:
+
+                st.write(
+                    "🔁 Recursion Usage:",
+                    developer_dna[
+                        "recursion_usage"
+                    ],
+                    "samples"
+                )
+
+            with col2:
+
+                st.write(
+                    "👉 Pointer Usage:",
+                    developer_dna[
+                        "pointer_usage"
+                    ],
+                    "samples"
+                )
+
+            with col3:
+
+                st.write(
+                    "📦 Array Usage:",
+                    developer_dna[
+                        "array_usage"
+                    ],
+                    "samples"
+                )
+
+            with col4:
+
+                st.write(
+                    "🏗️ Structure Usage:",
+                    developer_dna[
+                        "structure_usage"
+                    ],
+                    "samples"
+                )
+
+            # --------------------------------------------
+            # INDIVIDUAL GENOMES
+            # --------------------------------------------
+
+            with st.expander(
+                "📊 View Individual Code Genomes"
+            ):
+
+                for sample in code_samples:
+
+                    st.write(
+                        f"### {sample['filename']}"
+                    )
+
+                    st.write(
+                        f"Language: "
+                        f"{sample['language']}"
+                    )
+
+                    st.json(
+                        sample["features"]
+                    )
+
+            # --------------------------------------------
+            # GEMMA 4 DNA ANALYSIS
+            # --------------------------------------------
+
+            st.markdown(
+                "## 🤖 Gemma 4 Developer Intelligence"
+            )
+
+            with st.spinner(
+                "🧠 Gemma 4 is discovering the "
+                "developer's coding DNA..."
+            ):
+
+                try:
+
+                    dna_report = developer_dna_review(
+                        developer_dna,
+                        code_samples
+                    )
+
+                    st.markdown(
+                        dna_report
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Gemma 4 Error: {error}"
+                    )
+                    # --------------------------------------------
+            # FINAL RESULT
+            # --------------------------------------------
+
+            st.markdown("---")
+
+            st.success(
+                """
+🧬 Developer DNA successfully extracted.
+
+Static analysis identified recurring coding patterns.
+Gemma 4 interpreted those patterns into a human-readable
+developer fingerprint.
+"""
+            )
